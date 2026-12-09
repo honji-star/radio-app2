@@ -46,6 +46,15 @@
   #toast{ position:fixed; left:50%; transform:translateX(-50%); bottom:86px; background:#3d3235; color:#fff; padding:9px 16px; border-radius:999px; font-size:13.5px; opacity:0; pointer-events:none; transition:opacity .25s; z-index:9; }
   #toast.show{ opacity:1; }
   .note{ font-size:12.5px; color:var(--muted); line-height:1.7; }
+  .entries{ margin-top:14px; border-top:1px dashed var(--line); padding-top:10px; }
+  .entries > label{ display:block; font-size:12.5px; color:var(--muted); font-weight:700; margin-bottom:6px; }
+  .entry{ background:#fffdfb; border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin:8px 0; }
+  .entry h4{ margin:0 0 2px; font-size:14.5px; }
+  .entry .edate{ color:var(--muted); font-size:12px; margin:0 0 4px; }
+  .entry .estatus{ display:inline-block; font-size:11.5px; background:#fdf0f3; color:var(--pink-d); border-radius:999px; padding:2px 9px; font-weight:700; margin-bottom:6px; }
+  .entry p{ margin:4px 0; font-size:13.5px; line-height:1.6; white-space:pre-line; }
+  .entry p span{ color:var(--muted); font-size:11.5px; display:block; }
+  dialog select{ width:100%; border:1px solid var(--line); border-radius:10px; padding:9px 11px; font:inherit; font-size:15px; background:#fff; }
 </style>
 </head>
 <body>
@@ -84,6 +93,25 @@
   </form>
 </dialog>
 
+<dialog id="entryDlg">
+  <form method="dialog" id="entryForm">
+    <h3 id="entryDlgTitle">回の記録</h3>
+    <label>回の名前・番号</label><input id="e-label" placeholder="例：第12回 / 12月8日放送分">
+    <label>日付</label><input id="e-date" type="date">
+    <label>状態</label>
+    <select id="e-status">
+      <option>聴いた</option><option>気になる</option><option>あとで聴くかも</option><option>今回はお休み</option>
+    </select>
+    <label>感想メモ</label><textarea id="e-memo" rows="3" placeholder="その回の感想"></textarea>
+    <label>お便りメモ</label><textarea id="e-mail" rows="2" placeholder="その回に送ったお便り・送りたいネタ"></textarea>
+    <div class="dlg-actions">
+      <button type="button" class="ghost" id="entryDeleteBtn" style="margin-right:auto;color:#c0392b;">削除</button>
+      <button type="button" class="ghost" id="entryCancelBtn">キャンセル</button>
+      <button type="submit">保存</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="settingsDlg">
   <form method="dialog" id="settingsForm">
     <h3>同期の設定（Googleスプレッドシート）</h3>
@@ -115,7 +143,8 @@ const SEED = [
 const LS_KEY="radioProgramsV1", LS_CFG="radioSyncCfgV1";
 let programs = loadLocal();
 let cfg = JSON.parse(localStorage.getItem(LS_CFG) || "{}");
-function loadLocal(){ try{ const v=JSON.parse(localStorage.getItem(LS_KEY)); if(Array.isArray(v)&&v.length) return v; }catch(e){} return JSON.parse(JSON.stringify(SEED)); }
+function norm(p){ if(!Array.isArray(p.entries)) p.entries=[]; return p; }
+function loadLocal(){ try{ const v=JSON.parse(localStorage.getItem(LS_KEY)); if(Array.isArray(v)&&v.length) return v.map(norm); }catch(e){} return JSON.parse(JSON.stringify(SEED)).map(norm); }
 function saveLocal(){ localStorage.setItem(LS_KEY, JSON.stringify(programs)); }
 function toast(msg){ const t=document.getElementById("toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),2200); }
 function esc(s){ return (s||"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -130,13 +159,13 @@ async function api(payload){
 }
 let syncTimer=null;
 function scheduleSync(){ if(!cfg.url) return; clearTimeout(syncTimer); syncTimer=setTimeout(()=>syncPush().catch(()=>toast("同期できませんでした。通信状態をご確認ください")), 800); }
-async function syncPush(){ const data = await api({action:"saveAll", programs}); if(data) toast("Googleに保存しました"); }
+async function syncPush(){ const flat = programs.map(p=>Object.assign({}, p, {entries: JSON.stringify(p.entries||[])})); const data = await api({action:"saveAll", programs: flat}); if(data) toast("Googleに保存しました"); }
 async function syncPull(){
   if(!cfg.url) return;
   try{
     const res = await fetch(cfg.url + "?token=" + encodeURIComponent(cfg.token||""));
     const data = await res.json();
-    if(data.ok && Array.isArray(data.programs) && data.programs.length){ programs = data.programs; saveLocal(); render(); toast("Googleから読み込みました"); }
+    if(data.ok && Array.isArray(data.programs) && data.programs.length){ programs = data.programs.map(p=>{ if(typeof p.entries==="string"){ try{ p.entries=JSON.parse(p.entries); }catch(e){ p.entries=[]; } } return norm(p); }); saveLocal(); render(); toast("Googleから読み込みました"); }
   }catch(e){ /* offline: keep local */ }
 }
 
@@ -163,10 +192,26 @@ function render(){
         <label>お便りメモ</label><textarea data-m="memoMail" placeholder="送ったお便り・送りたいネタ">${esc(p.memoMail)}</textarea>
         <label>最新回メモ</label><textarea data-m="memoLatest" placeholder="最新回のことなど">${esc(p.memoLatest)}</textarea>
       </div>
+      <div class="entries">
+        <label>回の記録</label>
+        ${(p.entries&&p.entries.length) ? p.entries.map(en=>`
+          <div class="entry">
+            <h4>${esc(en.label||"（回の名前なし）")}</h4>
+            ${en.date?`<p class="edate">${esc(en.date)}</p>`:""}
+            ${en.status?`<span class="estatus">${esc(en.status)}</span>`:""}
+            ${en.memo?`<p><span>感想</span>${esc(en.memo)}</p>`:""}
+            ${en.mailMemo?`<p><span>お便り</span>${esc(en.mailMemo)}</p>`:""}
+            <div class="row-actions"><button class="ghost" data-entry-edit="${en.id}">この回を編集</button></div>
+          </div>`).join("") : '<p class="note">まだ記録がありません。聴いた回から、気楽にどうぞ。</p>'}
+        <div class="row-actions"><button data-entry-add="1">＋ 回の記録を追加</button></div>
+      </div>
       <div class="row-actions"><button class="ghost" data-edit="1">番組を編集</button></div>`;
     card.querySelectorAll("[data-st]").forEach(b=>b.addEventListener("click",()=>{ p.status=b.dataset.st; saveLocal(); render(); scheduleSync(); }));
     card.querySelectorAll("textarea").forEach(t=>t.addEventListener("input",()=>{ p[t.dataset.m]=t.value; saveLocal(); scheduleSync(); }));
     card.querySelector("[data-edit]").addEventListener("click",()=>openEdit(p));
+    const addBtn = card.querySelector("[data-entry-add]");
+    if(addBtn) addBtn.addEventListener("click",()=>openEntry(p,null));
+    card.querySelectorAll("[data-entry-edit]").forEach(b=>b.addEventListener("click",()=>{ const en=(p.entries||[]).find(x=>x.id===b.dataset.entryEdit); if(en) openEntry(p,en); }));
     listEl.appendChild(card);
   });
   if(!listEl.children.length) listEl.innerHTML='<p class="note" style="padding:12px 2px;">番組が見つかりませんでした。</p>';
@@ -202,6 +247,36 @@ document.getElementById("deleteBtn").addEventListener("click",()=>{
   if(!confirm("この番組を削除しますか？")) return;
   programs = programs.filter(p=>p.id!==editingId);
   saveLocal(); render(); scheduleSync(); dlg.close(); toast("削除しました");
+});
+
+/* ---------- episode entries ---------- */
+const eDlg=document.getElementById("entryDlg");
+let entryProgram=null, entryEditing=null;
+function openEntry(p, en){
+  entryProgram=p; entryEditing=en;
+  document.getElementById("entryDlgTitle").textContent = (en?"回の記録を編集":"回の記録を追加") + "：" + p.title;
+  const set=(id,v)=>document.getElementById(id).value=v||"";
+  set("e-label", en&&en.label); set("e-date", en&&en.date);
+  document.getElementById("e-status").value = (en&&en.status) || "聴いた";
+  set("e-memo", en&&en.memo); set("e-mail", en&&en.mailMemo);
+  document.getElementById("entryDeleteBtn").style.display = en ? "" : "none";
+  eDlg.showModal();
+}
+document.getElementById("entryCancelBtn").addEventListener("click",()=>eDlg.close());
+document.getElementById("entryForm").addEventListener("submit",(e)=>{
+  e.preventDefault();
+  if(!entryProgram) return;
+  const get=id=>document.getElementById(id).value.trim();
+  const data={ label:get("e-label"), date:document.getElementById("e-date").value, status:document.getElementById("e-status").value, memo:get("e-memo"), mailMemo:get("e-mail") };
+  if(entryEditing){ Object.assign(entryEditing, data); }
+  else{ entryProgram.entries = entryProgram.entries||[]; entryProgram.entries.push(Object.assign({id:"e"+Date.now()}, data)); }
+  saveLocal(); render(); scheduleSync(); eDlg.close(); toast("回の記録を保存しました");
+});
+document.getElementById("entryDeleteBtn").addEventListener("click",()=>{
+  if(!entryProgram || !entryEditing) return;
+  if(!confirm("この回の記録を削除しますか？")) return;
+  entryProgram.entries = entryProgram.entries.filter(x=>x.id!==entryEditing.id);
+  saveLocal(); render(); scheduleSync(); eDlg.close(); toast("削除しました");
 });
 
 /* ---------- settings ---------- */
