@@ -165,7 +165,7 @@ function render(){
       </div>
       <div class="row-actions"><button class="ghost" data-edit="1">番組を編集</button></div>`;
     card.querySelectorAll("[data-st]").forEach(b=>b.addEventListener("click",()=>{ p.status=b.dataset.st; saveLocal(); render(); scheduleSync(); }));
-    card.querySelectorAll("textarea").forEach(t=>t.addEventListener("change",()=>{ p[t.dataset.m]=t.value; saveLocal(); scheduleSync(); }));
+    card.querySelectorAll("textarea").forEach(t=>t.addEventListener("input",()=>{ p[t.dataset.m]=t.value; saveLocal(); scheduleSync(); }));
     card.querySelector("[data-edit]").addEventListener("click",()=>openEdit(p));
     listEl.appendChild(card);
   });
